@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<phpunit
+        bootstrap="tests/bootstrap.php"
+        colors="true"
+        backupGlobals="false"
+        beStrictAboutChangesToGlobalState="false"
+        beStrictAboutOutputDuringTests="true"
+        convertDeprecationsToExceptions="false"
+        convertErrorsToExceptions="true"
+        convertNoticesToExceptions="true"
+        convertWarningsToExceptions="true"
+        cacheResultFile=".phpunit.result.cache"
+        executionOrder="default"
+        verbose="true">
+        <testsuites>
+                <testsuite name="communityhub">
+                        <directory suffix="Test.php">tests</directory>
+                </testsuite>
+        </testsuites>
+        <php>
+                <!-- WP test suite defaults; SAVEQUERIES is required by the migration
+                     idempotency query counter (tests/ActivationTest.php). -->
+                <const name="SAVEQUERIES" value="1"/>
+                <const name="WP_ENVIRONMENT_TYPE" value="testing"/>
+        </php>
+</phpunit>

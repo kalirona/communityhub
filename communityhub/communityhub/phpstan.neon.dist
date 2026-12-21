@@ -1,0 +1,21 @@
+includes:
+	- vendor/szepeviktor/phpstan-wordpress/extension.neon
+parameters:
+	level: 4
+	paths:
+		- includes
+		- communityhub.php
+		- uninstall.php
+	excludePaths:
+		analyseAndScan:
+			- vendor
+			- node_modules
+			- assets
+			- tests
+	bootstrapFiles:
+		- phpstan/constants.php
+	dynamicConstantNames:
+		- COMMUNITYHUB_VERSION
+		- COMMUNITYHUB_DB_VERSION
+		- COMMUNITYHUB_MIN_PHP
+		- COMMUNITYHUB_MIN_WP
