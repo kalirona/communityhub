@@ -1,0 +1,43 @@
+{
+	"name": "communityhub/communityhub",
+	"description": "CommunityHub \u2014 Gutenberg-native community website builder plugin. Dev tooling only: no runtime dependencies (AD-002).",
+	"type": "wordpress-plugin",
+	"license": "GPL-2.0-or-later",
+	"authors": [
+		{
+			"name": "CommunityHub core team"
+		}
+	],
+	"require": {
+		"php": ">=8.2"
+	},
+	"require-dev": {
+		"dealerdirect/phpcodesniffer-composer-installer": "^1.0",
+		"phpcompatibility/phpcompatibility-wp": "^2.1",
+		"phpstan/phpstan": "^2.0",
+		"phpunit/phpunit": "^9.6",
+		"squizlabs/php_codesniffer": "^3.13",
+		"szepeviktor/phpstan-wordpress": "^2.0",
+		"wp-coding-standards/wpcs": "^3.1",
+		"wp-phpunit/wp-phpunit": "^6.5",
+		"yoast/phpunit-polyfills": "^3.0"
+	},
+	"config": {
+		"allow-plugins": {
+			"dealerdirect/phpcodesniffer-composer-installer": true
+		},
+		"sort-packages": true
+	},
+	"scripts": {
+		"lint:php": "phpcs --standard=WordPress,WordPress-Extra --extensions=php --ignore=*/vendor/*,*/node_modules/* .",
+		"analyse": "phpstan analyse --memory-limit=512M",
+		"test": "phpunit",
+		"test:db": "phpunit -c phpunit-mariadb.xml.dist",
+		"install-codestandard": "vendor/bin/phpcs --config-set installed_paths ../../wp-coding-standards/wpcs,../../phpcompatibility/phpcompatibility-wp"
+	},
+	"scripts-descriptions": {
+		"lint:php": "Run WPCS (WordPress + WordPress-Extra) over the plugin sources.",
+		"analyse": "Run PHPStan static analysis (baseline respected).",
+		"test": "Run the PHPUnit suite (wp-phpunit via wp-env)."
+	}
+}

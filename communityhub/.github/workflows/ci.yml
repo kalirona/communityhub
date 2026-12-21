@@ -1,0 +1,190 @@
+name: CommunityHub CI
+
+on:
+  push:
+    paths-ignore:
+      - 'docs/**'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (WPCS, PHPStan, ESLint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+
+      - name: Install PHP dev tooling
+        run: composer install --no-interaction --prefer-dist
+
+      - name: WPCS (WordPress + WordPress-Extra)
+        run: vendor/bin/phpcs --standard=WordPress,WordPress-Extra --extensions=php --ignore=*/vendor/*,*/node_modules/* .
+
+      - name: PHPStan
+        run: vendor/bin/phpstan analyse --memory-limit=512M
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install JS tooling
+        run: npm install --no-audit --no-fund
+
+      - name: ESLint + stylelint (wp-scripts)
+        run: npx eslint assets/admin-src assets/js && npx wp-scripts lint-style assets/css
+
+      - name: package.json lint
+        run: npx wp-scripts lint-pkg-json .
+
+  phpunit:
+    name: PHPUnit (${{ matrix.wp }}, PHP ${{ matrix.php }}, ${{ matrix.multisite && 'multisite' || 'single' }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3']
+        wp: ['latest', '6.5']
+        multisite: [false, true]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dev tooling (includes wp-phpunit suite)
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Map WP latest to trunk
+        if: matrix.wp == 'latest'
+        run: echo "WP_REF=master" >> "$GITHUB_ENV"
+      - name: Pin WP 6.5
+        if: matrix.wp != 'latest'
+        run: echo "WP_REF=${{ matrix.wp }}" >> "$GITHUB_ENV"
+
+      - name: Write wp-env override
+        run: |
+          cat > .wp-env.override.json <<JSON
+          {
+            "core": "WordPress/WordPress#${WP_REF}",
+            "phpVersion": "${{ matrix.php }}",
+            "plugins": ["."]
+          }
+          JSON
+
+      - name: Start wp-env
+        run: npx --yes wp-env start
+
+      - name: Run PHPUnit (L-1 rule: WP latest + 6.5)
+        env:
+          WP_MULTISITE: ${{ matrix.multisite && '1' || '0' }}
+        run: npx wp-env run tests-cli --env-cwd=wp-content/plugins/communityhub vendor/bin/phpunit --verbose
+
+  db-engines:
+    name: Migration suite (${{ matrix.db }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db: mysql-8
+            image: mysql:8.0
+            port: 3306
+          - db: mariadb-10-4
+            image: mariadb:10.4
+            port: 3306
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wordpress_tests
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+          extensions: mysqli, gd, zip, intl
+
+      - name: Install dev tooling (includes wp-phpunit suite)
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Run migration-focused PHPUnit against ${{ matrix.image }}
+        env:
+          WP_PHPUNIT__DIR: ${{ github.workspace }}/vendor/wp-phpunit/wp-phpunit
+          WP_TESTS_HOST: 127.0.0.1
+          WP_TESTS_DB_USER: root
+          WP_TESTS_DB_PASSWORD: root
+          WP_TESTS_DB_NAME: wordpress_tests
+          WP_TESTS_TABLE_PREFIX: wptests_
+          WP_TESTS_DOMAIN: example.org
+          WP_TESTS_EMAIL: admin@example.org
+          WP_TESTS_TITLE: CommunityHub CI
+        run: vendor/bin/phpunit --verbose tests/ActivationTest.php
+
+  js-lint:
+    name: JS lint + unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install JS tooling
+        run: npm install --no-audit --no-fund
+
+      - name: ESLint (wp-scripts)
+        run: npx eslint assets/admin-src assets/js
+
+      - name: Jest unit tests (empty suite passes until PHASE_05)
+        run: npx wp-scripts test-unit-js --passWithNoTests
+
+  secrets-gate:
+    name: Secrets / contents grep gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan for secrets, credentials and private keys
+        run: |
+          set -e
+          ! rg -n --hidden -g '!node_modules' -g '!vendor' -g '!.git' \
+            -e 'AKIA[0-9A-Z]{16}' \
+            -e '-----BEGIN (RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----' \
+            -e 'ghp_[A-Za-z0-9]{36,}' \
+            -e 'xox[bp]-[A-Za-z0-9-]{10,}' \
+            -e 'sk_live_[A-Za-z0-9]{16,}' \
+            -e 'AIza[A-Za-z0-9_-]{30,}' \
+            .
+
+      - name: Scan for message bodies or content baked into log statements
+        run: |
+          set -e
+          ! rg -n -g '*.php' -g '!vendor' \
+            -e 'error_log\(.*(message_body|activity_content|post_content)' \
+            .
